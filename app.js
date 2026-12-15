@@ -17,9 +17,9 @@ const getModel = () => (localStorage.getItem("wp_model") || DEFAULT_MODEL).trim(
 const fig = (k, cap, wide) => `<figure>${ILL[k].replace('class="ill', wide ? 'class="ill wide' : 'class="ill')}<figcaption>${cap}</figcaption></figure>`;
 
 const HOWTO_FILES = [
-  "<b>Best:</b> plug the phone into a PC with a USB cable (choose <i>File transfer</i>). Open <code>Internal storage ▸ DCIM ▸ Camera</code> and copy the <b>.jpg</b> files.",
-  "<b>Or</b> open this page on the phone and pick the photo from <b>Files / Documents</b> (not a chat app). If the EXIF table below stays empty, try the other method.",
-  "<b>Never</b> use WhatsApp, Telegram, screenshots, or the Gallery editor. They shrink the file and delete the EXIF, so the photo gets 0 marks."
+  "<b>For checking in this app, any copy of the photo works.</b> You can send it to your laptop by WhatsApp, Telegram, email or Drive. Camera data (EXIF) is <b>not required</b> here.",
+  "<b>Easiest:</b> open this website on your phone and pick the photo straight from the Gallery. No transfer needed.",
+  "<b>For your real submission</b>, the course needs the <b>original, unedited JPEG from the camera</b> with its metadata. Keep that original file safe (copy it by USB cable or Files). Do not submit the chat-app copy, a screenshot or an edited version."
 ];
 
 const TASKS = {
@@ -185,6 +185,8 @@ const fmtShutter = t => t == null ? "–" : t >= 1 ? `${+t.toFixed(1)} s` : `1/$
 const fmtF = f => f == null ? "–" : `f/${+f.toFixed(1)}`;
 const fmtFocal = e => e.focal == null ? "–" : `${+e.focal.toFixed(1)} mm` + (e.focal35 ? ` (35 mm equiv. ${e.focal35} mm)` : "");
 function paramsText(name, e) {
+  if (!e.ok) return `${name}
+(no EXIF in this copy: read focal length, ISO, shutter and aperture from the phone's Gallery ▸ Details of the original photo)`;
   return `${name}\nCam model\t\t: ${[e.make, e.model].filter(Boolean).join(" ") || "?"}\nFocal Length\t\t: ${fmtFocal(e)}\nISO sensitivity\t: ${e.iso ?? "?"}\nShutter speed\t\t: ${fmtShutter(e.exposure)}\nAperture no.\t\t: ${fmtF(e.fnumber)}`;
 }
 
@@ -216,9 +218,9 @@ async function loadFile(file) {
 const EDITORS = /photoshop|lightroom|snapseed|picsart|canva|gimp|photoscape|instagram|vsco|adobe|capcut|meitu|pixlr|facetune|remini|picsay/i;
 function commonChecks(d) {
   const r = [], e = d.exif;
-  if (!e.isJpeg) r.push(["bad", "This does not look like a JPEG file. HEIC, PNG, screenshots and exports are not accepted."]);
+  if (!e.isJpeg) r.push(["warn", "This does not look like a JPEG. The AI can still look at it, but the course only accepts original camera JPEGs."]);
   else r.push(["ok", "File is a JPEG."]);
-  if (!e.ok) r.push(["bad", "No camera EXIF found. The photo may have been sent through WhatsApp/Telegram, screenshotted or edited. Without EXIF it gets no marks. Copy the original by USB cable."]);
+  if (!e.ok) r.push(["warn", "No camera data (EXIF) in this copy. That is fine for checking here: the AI will judge from the picture only. For your submission, use the original file from the phone, which keeps its EXIF."]);
   else r.push(["ok", `EXIF found: ${[e.make, e.model].filter(Boolean).join(" ") || "camera"}.`]);
   if (e.software && EDITORS.test(e.software)) r.push(["bad", `Editing software is recorded in the file (“${e.software}”). The photo must be straight out of camera.`]);
   if (e.ok && e.make && !/realme|oppo/i.test(e.make)) r.push(["warn", `Camera make is “${e.make}”, not realme. Is this your own phone?`]);
@@ -235,7 +237,7 @@ function localChecks(taskId, S) {
       const ratio = b / a;
       g.push([ratio >= 1.8 ? "ok" : "bad", `Focal length (35 mm equiv.): A = ${a} mm, B = ${b} mm (B is ${ratio.toFixed(1)}× A). ${ratio >= 1.8 ? "Clearly different." : "Too similar. Use 1x and 3.5x."}`]);
       if (a > b) g.push(["warn", "Photo A (wide) has a longer focal length than B. Did you swap the two slots?"]);
-    } else g.push(["warn", "Could not compare focal lengths from EXIF."]);
+    } else g.push(["warn", "Focal lengths not compared (no EXIF in one or both files). The AI will judge the field of view from the pictures."]);
   }
   if (taskId === "a2" && S.under && S.correct && S.over) {
     const u = S.under.stats.mean, c = S.correct.stats.mean, o = S.over.stats.mean;
@@ -256,7 +258,7 @@ function localChecks(taskId, S) {
 
 /* ---------------------------- AI call ---------------------------- */
 function exifLine(e) {
-  if (!e.ok) return "EXIF: none found";
+  if (!e.ok) return "EXIF: not available (this copy has no camera data). Judge only from the picture, and do not penalise the student for missing metadata";
   return `EXIF: camera ${[e.make, e.model].filter(Boolean).join(" ") || "?"}; focal ${fmtFocal(e)}; ISO ${e.iso ?? "?"}; shutter ${fmtShutter(e.exposure)}; aperture ${fmtF(e.fnumber)}; exposure bias ${e.bias ?? "?"}; software ${e.software || "none"}`;
 }
 const SCHEMA = `Reply with ONLY one JSON object (no markdown) in this exact shape:
@@ -285,7 +287,7 @@ async function callAI(userContent, systemExtra = "") {
     body: JSON.stringify({
       model: getModel(), temperature: 0.2, max_tokens: 8000, response_format: { type: "json_object" },
       messages: [
-        { role: "system", content: "You are a strict but encouraging marker for a university wildlife photography course (STU1023), photos taken on a smartphone. Judge only what you can see plus the metadata given. Be specific and honest, do not flatter. You cannot verify authenticity, so never claim a photo is original or AI-free. The phone is a realme 16 Pro+ 5G: main lens 1x (~23 mm equiv.), periscope tele 3.5x (~80 mm equiv.), fixed apertures. Judge focal length from the EXIF numbers, not from zoom labels, and when you suggest re-shoots only mention the 1x and 3.5x lenses. " + systemExtra },
+        { role: "system", content: "You are a strict but encouraging marker for a university wildlife photography course (STU1023), photos taken on a smartphone. Judge only what you can see plus the metadata given. Be specific and honest, do not flatter. You cannot verify authenticity, so never claim a photo is original or AI-free. The phone is a realme 16 Pro+ 5G: main lens 1x (~23 mm equiv.), periscope tele 3.5x (~80 mm equiv.), fixed apertures. Judge focal length from the EXIF numbers when they are given, otherwise from the pictures themselves (never penalise missing EXIF), and when you suggest re-shoots only mention the 1x and 3.5x lenses. " + systemExtra },
         { role: "user", content: userContent }
       ]
     })
@@ -363,14 +365,14 @@ function renderHome() {
   <div class="card"><h2>How to use this app</h2><ol>
    <li><b>Phone setup</b>: do it once (JPEG, no watermark, grid on).</li>
    <li>Open an assignment, read the <b>tutorial</b> and take the photos.</li>
-   <li>Copy the original JPEG files to your computer or pick them from <b>Files</b> (see “What to upload”).</li>
+   <li>Upload the photos (any copy works for checking; open the site on your phone to pick them straight from the Gallery).</li>
    <li>Upload them in the assignment page and tap <b>Check my photos</b>. You get instant checks from the EXIF and brightness, then the AI's opinion with fixes.</li>
    <li>Tick the checklist, then copy the <b>camera parameters</b> into your portfolio template.</li></ol>
    <div class="row"><a class="btn gold" href="#/setup" style="text-decoration:none">Start with phone setup →</a></div></div>
   <div class="card"><h2>Rules reminder</h2><ul>
    <li>Take the photos yourself. No downloaded or AI-generated photos.</li>
    <li>Shoot JPEG and submit the <b>original</b> file. No editing, cropping, resizing, filters or converting.</li>
-   <li>Keep the metadata (EXIF). A photo with no verifiable EXIF gets no marks.</li>
+   <li>For the <b>submission</b>, keep the original file with its metadata (EXIF). A photo with no verifiable EXIF gets no marks. This app does <b>not</b> need EXIF to check a photo, so you can use any copy here.</li>
    <li>Subjects must be <b>wild</b> animals (not pets, farm or zoo animals).</li></ul>
    <div class="okbox"><b>First time?</b> Tap <b>⚙</b> (top right), paste your own OpenRouter API key and press Save. The key stays in this browser only. The tutorials and instant checks work without it.</div>
    <div class="warnbox"><b>About the AI checker:</b> it is a second opinion, not the marker. It cannot prove a photo is original, and it can be wrong. Your lecturer's rubric decides. Photos are sent (downsized) to OpenRouter when you tap Check.</div>
@@ -396,7 +398,7 @@ function renderSetup() {
 
 function exifTable(e) {
   if (e.notJpeg) return `<p class="hint">Not a JPEG.</p>`;
-  if (!e.ok) return `<div class="warnbox" style="margin:6px 0">No camera EXIF found.</div>`;
+  if (!e.ok) return `<div class="note" style="margin:6px 0">No camera data (EXIF) in this copy. Optional here.</div>`;
   const rows = [["Camera", [e.make, e.model].filter(Boolean).join(" ")], ["Focal length", fmtFocal(e)], ["ISO", e.iso], ["Shutter", fmtShutter(e.exposure)], ["Aperture", fmtF(e.fnumber)], ["Exposure bias", e.bias], ["Taken", e.dateOriginal || e.dateTime], ["Size", e.w ? `${e.w}×${e.h}` : null], ["Software", e.software]];
   return `<table class="exif">${rows.filter(r => r[1] != null && r[1] !== "").map(r => `<tr><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join("")}</table>`;
 }
@@ -503,7 +505,7 @@ function renderExifTool() {
   <div class="card"><h1>Check my photo data</h1><p class="sub">Pick original JPEG files. Nothing is uploaded: your browser reads the EXIF locally.</p>
    <input type="file" id="exifFiles" accept="image/jpeg,image/*" multiple>
    <div id="exifOut"></div></div>
-  <div class="card"><h2>What to look for</h2><ul><li>Camera model shows your realme.</li><li>Focal length / ISO / shutter / aperture are all filled in.</li><li>No “Software” from an editing app.</li><li>If everything is empty, the file lost its EXIF (chat app, screenshot, export). Copy the original by USB.</li></ul></div>`;
+  <div class="card"><h2>What to look for</h2><ul><li>Camera model shows your realme.</li><li>Focal length / ISO / shutter / aperture are all filled in.</li><li>No “Software” from an editing app.</li><li>If everything is empty, this copy lost its EXIF (chat app, screenshot, export). That is fine for checking, but submit the original file from the phone.</li></ul></div>`;
   $("#exifFiles").addEventListener("change", async e => {
     const out = $("#exifOut"); out.innerHTML = "";
     for (const f of e.target.files) {
