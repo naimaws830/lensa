@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildlife Photo Coach – realme 16 Pro+ 5G</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button id="menuBtn" class="icon-btn" aria-label="Menu">☰</button>
+  <div class="brand">📷 Wildlife Photo Coach <small>realme 16 Pro+ 5G · STU1023</small></div>
+  <button id="settingsBtn" class="icon-btn" aria-label="Settings">⚙</button>
+</header>
+
+<div class="layout">
+  <nav id="nav" class="nav" aria-label="Sections"></nav>
+  <main id="view" class="view" tabindex="-1"></main>
+</div>
+
+<dialog id="settingsDlg">
+  <form method="dialog" class="dlg">
+    <h3>⚙ Settings</h3>
+    <label>OpenRouter API key
+      <input id="keyInput" type="password" placeholder="sk-or-v1-..." autocomplete="off">
+    </label>
+    <p class="hint">Saved only in this browser. It is sent only to openrouter.ai and is never written in the website's files.</p>
+    <label>AI model
+      <input id="modelInput" type="text" placeholder="google/gemini-3.5-flash">
+    </label>
+    <p class="hint">Leave empty to use google/gemini-3.5-flash.</p>
+    <div class="dlg-actions">
+      <button value="cancel" class="btn ghost">Close</button>
+      <button id="saveSettings" value="ok" class="btn">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="illustrations.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
