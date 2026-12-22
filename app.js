@@ -1,17 +1,17 @@
 /* =====================================================================
    Wildlife Photo Coach – realme 16 Pro+ 5G
-   Tutorial + checklist + EXIF reader + AI photo checker (DeepSeek API)
+   Tutorial + checklist + EXIF reader + AI photo checker (OpenRouter / Gemini)
    ===================================================================== */
 
-// The API key is NOT stored in this file. Each user pastes their own DeepSeek API key
+// The API key is NOT stored in this file. Each user pastes their own OpenRouter API key
 // in the app (⚙ Settings). It is saved only in that browser (localStorage).
-const API_URL = "https://api.deepseek.com/chat/completions";
-const DEFAULT_MODEL = "deepseek-flash";   // the only DeepSeek model that accepts images (V4.1 Flash, thinking on by default). deepseek-v4-pro has NO vision.
+const API_URL = "https://openrouter.ai/api/v1/chat/completions";
+const DEFAULT_MODEL = "google/gemini-3.5-flash";   // via OpenRouter
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const getKey = () => (localStorage.getItem("wp_ds_key") || "").trim().replace(/^bearer\s+/i, "").replace(/^["']|["']$/g, "");
-const getModel = () => (localStorage.getItem("wp_ds_model") || DEFAULT_MODEL).trim();
+const getKey = () => (localStorage.getItem("wp_or_key") || "").trim().replace(/^bearer\s+/i, "").replace(/^["']|["']$/g, "");
+const getModel = () => (localStorage.getItem("wp_or_model") || DEFAULT_MODEL).trim();
 
 /* ---------------------------- content ---------------------------- */
 const fig = (k, cap, wide) => `<figure>${ILL[k].replace('class="ill', wide ? 'class="ill wide' : 'class="ill')}<figcaption>${cap}</figcaption></figure>`;
@@ -204,7 +204,7 @@ async function prepImage(file) {
   for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += y; if (y < 25) lo++; if (y > 235) hi++; }
   const stats = { mean: sum / n, shadowClip: 100 * lo / n, highlightClip: 100 * hi / n };
   // downscaled copy for the AI (original file is never changed)
-  const max = 1280, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const max = 1600, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const c2 = document.createElement("canvas"); c2.width = Math.round(img.naturalWidth * sc); c2.height = Math.round(img.naturalHeight * sc);
   c2.getContext("2d").drawImage(img, 0, 0, c2.width, c2.height);
   return { url: objUrl, stats, ai: c2.toDataURL("image/jpeg", 0.85), width: img.naturalWidth, height: img.naturalHeight };
@@ -300,30 +300,30 @@ Rules for "techniques": list up to 3 that are REALLY visible, best first (fit_ou
 
 async function callAI(userContent, systemExtra = "") {
   const key = getKey();
-  if (!key) throw new Error("No API key yet. Tap ⚙ (top right), paste your DeepSeek API key, press Save, then try again.");
-  if (key.startsWith("sk-or-")) throw new Error("That is an OpenRouter key. This app now talks to DeepSeek directly, so paste a DeepSeek API key from platform.deepseek.com in ⚙.");
-  const headers = { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" };
+  if (!key) throw new Error("No API key yet. Tap ⚙ (top right), paste your OpenRouter API key, press Save, then try again.");
+  if (!key.startsWith("sk-or-")) throw new Error("That does not look like an OpenRouter key. OpenRouter keys start with sk-or-. Paste it again in ⚙.");
+  const headers = { "Authorization": `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Wildlife Photo Coach" };
   let res;
   try {
     res = await fetch(API_URL, {
     method: "POST",
     headers,
     body: JSON.stringify({
-      model: getModel(), max_tokens: 24000, reasoning_effort: "high",
+      model: getModel(), max_tokens: 16000, response_format: { type: "json_object" },
       messages: [
         { role: "system", content: "You are a strict but encouraging marker for a university wildlife photography course (STU1023), photos taken on a smartphone. Judge only what you can see plus the metadata given. Be specific and honest, do not flatter. You cannot verify authenticity, so never claim a photo is original or AI-free. The phone is a realme 16 Pro+ 5G: main lens 1x (~23 mm equiv.), periscope tele 3.5x (~80 mm equiv.), fixed apertures. Judge focal length from the EXIF numbers when they are given, otherwise from the pictures themselves (never penalise missing EXIF), and when you suggest re-shoots only mention the 1x and 3.5x lenses. " + systemExtra },
         { role: "user", content: userContent }
       ]
     })
   });
-  } catch (e) { throw new Error("Could not reach the DeepSeek API. Check your internet connection. " + e.message); }
+  } catch (e) { throw new Error("Could not reach OpenRouter. Check your internet connection. " + e.message); }
   const txt = await res.text();
   let j; try { j = JSON.parse(txt); } catch { throw new Error(`Unexpected reply (HTTP ${res.status}): ${txt.slice(0, 200)}`); }
   if (!res.ok) {
     const m = j.error?.message || txt.slice(0, 200);
     if (res.status === 401) throw new Error("API key rejected (401). Check the key in ⚙ Settings. " + m);
-    if (res.status === 402) throw new Error(`DeepSeek says: ${m} (HTTP 402). Your DeepSeek account balance is empty. Top up at platform.deepseek.com ▸ Top up.`);
-    if (res.status === 429 || /overload|rate/i.test(m)) throw new Error(`DeepSeek says: ${m} (HTTP ${res.status}). Too many requests or the server is busy. Wait a minute and try again.`);
+    if (res.status === 402 || /credit/i.test(m)) throw new Error(`OpenRouter says: ${m} (HTTP ${res.status}). Your OpenRouter credits are used up. Add credits at openrouter.ai/credits.`);
+    if (res.status === 429 || /overload|rate/i.test(m)) throw new Error(`OpenRouter says: ${m} (HTTP ${res.status}). Too many requests or the server is busy. Wait a minute and try again.`);
     if (res.status === 404 || /model/i.test(m)) throw new Error(`Model problem: ${m}. Current model: ${getModel()}. Change it in ⚙ Settings.`);
     throw new Error(`HTTP ${res.status}: ${m}`);
   }
@@ -399,8 +399,8 @@ function renderHome() {
    <li>Shoot JPEG and submit the <b>original</b> file. No editing, cropping, resizing, filters or converting.</li>
    <li>For the <b>submission</b>, keep the original file with its metadata (EXIF). A photo with no verifiable EXIF gets no marks. This app does <b>not</b> need EXIF to check a photo, so you can use any copy here.</li>
    <li>Subjects must be <b>wild</b> animals (not pets, farm or zoo animals).</li></ul>
-   <div class="okbox"><b>First time?</b> Tap <b>⚙</b> (top right), paste your own DeepSeek API key (from platform.deepseek.com) and press Save. The key stays in this browser only. The tutorials and instant checks work without it.</div>
-   <div class="warnbox"><b>About the AI checker:</b> it is a second opinion, not the marker. It cannot prove a photo is original, and it can be wrong. Your lecturer's rubric decides. Photos are sent (downsized) to the DeepSeek API when you tap Check.</div>
+   <div class="okbox"><b>First time?</b> Tap <b>⚙</b> (top right), paste your own OpenRouter API key (from openrouter.ai/keys) and press Save. The key stays in this browser only. The tutorials and instant checks work without it.</div>
+   <div class="warnbox"><b>About the AI checker:</b> it is a second opinion, not the marker. It cannot prove a photo is original, and it can be wrong. Your lecturer's rubric decides. Photos are sent (downsized) to OpenRouter (Google Gemini) when you tap Check.</div>
    <div class="note">The phone screens in the tutorials are my drawings, not screenshots. Your menus may look a little different.</div></div>`;
 }
 
@@ -471,6 +471,26 @@ function refreshRun(id) {
   $("#runHint").textContent = n < t.slots.length ? `Add all ${t.slots.length} photos first (${n}/${t.slots.length}).` : "Ready.";
 }
 
+function assignContent(id, S, ruleOf, lc) {
+  const t = TASKS[id];
+  const content = [{ type: "text", text:
+`${t.rubric}
+
+ASSIGNMENT REQUIREMENTS. Decide for EACH one whether the photos meet it (this is the main purpose of your answer):
+${t.reqs.map((r, i) => `${i + 1}. ${r}`).join("\n")}
+
+The photos below are in this order. Each has the student's label and metadata.
+${t.slots.map((s, i) => `Photo ${i + 1} = "${s.label}". ${s.rule ? `Student says they used: ${ruleOf(s)}. ` : ""}${exifLine(S[s.id].exif)}. Average brightness ${S[s.id].stats.mean.toFixed(0)}/255.`).join("\n")}
+
+Give each photo a rating_out_of_10 in "photo_ratings" (use the exact photo labels above) and an overall_rating_out_of_10 for how well the set meets the assignment.
+
+Local checks already found: ${lc.general.map(g => g[1]).join(" | ") || "none"}
+
+${SCHEMA}` }];
+  t.slots.forEach(s => content.push({ type: "image_url", image_url: { url: S[s.id].ai } }));
+  return content;
+}
+
 async function runTask(id) {
   const t = TASKS[id], S = slotData[id], out = $("#out"), btn = $("#runBtn");
   btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Checking…`;
@@ -483,21 +503,7 @@ async function runTask(id) {
   out.innerHTML = html;
   $("#copyBtn").onclick = () => { navigator.clipboard?.writeText($("#params").textContent); $("#copyBtn").textContent = "Copied ✓"; };
   try {
-    const content = [{ type: "text", text:
-`${t.rubric}
-
-ASSIGNMENT REQUIREMENTS. Decide for EACH one whether the photos meet it (this is the main purpose of your answer):
-${t.reqs.map((r, i) => `${i + 1}. ${r}`).join("\n")}
-
-The photos below are in this order. Each has the student's label and metadata.
-${t.slots.map((s, i) => `Photo ${i + 1} = "${s.label}". ${s.rule ? `Student says they used: ${$(`select[data-rule="${s.id}"]`).value}. ` : ""}${exifLine(S[s.id].exif)}. Average brightness ${S[s.id].stats.mean.toFixed(0)}/255.`).join("\n")}
-
-Give each photo a rating_out_of_10 in "photo_ratings" (use the exact photo labels above) and an overall_rating_out_of_10 for how well the set meets the assignment.
-
-Local checks already found: ${lc.general.map(g => g[1]).join(" | ") || "none"}
-
-${SCHEMA}` }];
-    t.slots.forEach(s => content.push({ type: "image_url", image_url: { url: S[s.id].ai } }));
+    const content = assignContent(id, S, s => (s.rule ? $(`select[data-rule="${s.id}"]`).value : ""), lc);
     const r = await callAI(content);
     $("#aiOut").innerHTML = renderAI(r);
   } catch (e) {
@@ -596,6 +602,15 @@ function renderPortfolio() {
 }
 const PORT_CHECK = ["At least 10 portfolio photos, all wild animals", "Good variety of subjects and techniques", "All are original JPEGs with EXIF", "Camera parameters copied into the template", "Description written for each (subject, challenge, technique)", "Best photo chosen and explained", "Final PDF named MatricNo_Wildlife Photo Portfolio.pdf"];
 
+function portContent(d) {
+  return [{ type: "text", text:
+`Portfolio photo for a university wildlife photography course. Judge: genuine wild animal (not pet/zoo), sharp subject, exposure, composition, and which lecture techniques are actually used. ${exifLine(d.exif)}. Average brightness ${d.stats.mean.toFixed(0)}/255.
+Techniques to choose from: ${TECH_LIST}.
+Be strict: only list a technique if you can really see it.
+
+${PORT_SCHEMA}` }, { type: "image_url", image_url: { url: d.ai } }];
+}
+
 async function runPortfolio() {
   const out = $("#pOut"), btn = $("#pRun"); btn.disabled = true; out.innerHTML = "";
   for (let i = 0; i < portfolio.length; i++) {
@@ -604,12 +619,7 @@ async function runPortfolio() {
     div.innerHTML = `<h4>#${i + 1} ${esc(d.file.name)}</h4><div class="pv"><img src="${d.url}" alt=""></div>${exifTable(d.exif)}${checkList(commonChecks(d))}<div class="ai"><p class="hint"><span class="spin" style="border-color:#0003;border-top-color:#000"></span>Asking the AI…</p></div>`;
     out.appendChild(div);
     try {
-      const r = await callAI([{ type: "text", text:
-`Portfolio photo for a university wildlife photography course. Judge: genuine wild animal (not pet/zoo), sharp subject, exposure, composition, and which lecture techniques are actually used. ${exifLine(d.exif)}. Average brightness ${d.stats.mean.toFixed(0)}/255.
-Techniques to choose from: ${TECH_LIST}.
-Be strict: only list a technique if you can really see it.
-
-${PORT_SCHEMA}` }, { type: "image_url", image_url: { url: d.ai } }]);
+      const r = await callAI(portContent(d));
       portfolio[i].result = r;
       div.querySelector(".ai").innerHTML = `${renderPort(r)}<h3>Camera parameters for the template</h3><pre class="copy">${esc(paramsText("#" + (i + 1), d.exif))}</pre>`;
     } catch (e) {
@@ -633,10 +643,10 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 $("#menuBtn").addEventListener("click", () => nav.classList.toggle("open"));
-$("#settingsBtn").addEventListener("click", () => { $("#keyInput").value = localStorage.getItem("wp_ds_key") || ""; $("#modelInput").value = localStorage.getItem("wp_ds_model") || ""; $("#settingsDlg").showModal(); });
+$("#settingsBtn").addEventListener("click", () => { $("#keyInput").value = localStorage.getItem("wp_or_key") || ""; $("#modelInput").value = localStorage.getItem("wp_or_model") || ""; $("#settingsDlg").showModal(); });
 $("#saveSettings").addEventListener("click", () => {
   const k = $("#keyInput").value.trim(), m = $("#modelInput").value.trim();
-  k ? localStorage.setItem("wp_ds_key", k) : localStorage.removeItem("wp_ds_key");
-  m ? localStorage.setItem("wp_ds_model", m) : localStorage.removeItem("wp_ds_model");
+  k ? localStorage.setItem("wp_or_key", k) : localStorage.removeItem("wp_or_key");
+  m ? localStorage.setItem("wp_or_model", m) : localStorage.removeItem("wp_or_model");
 });
 route();

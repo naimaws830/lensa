@@ -21,15 +21,15 @@
 <dialog id="settingsDlg">
   <form method="dialog" class="dlg">
     <h3>⚙ Settings</h3>
-    <label>DeepSeek API key
+    <label>OpenRouter API key
       <input id="keyInput" type="password" placeholder="sk-..." autocomplete="off">
     </label>
-    <p class="hint">Saved only in this browser. It is sent only to api.deepseek.com (DeepSeek) and is never written in the website's files.</p>
+    <p class="hint">Saved only in this browser. It is sent only to openrouter.ai and is never written in the website's files.</p>
     <label>AI model
-      <input id="modelInput" type="text" placeholder="deepseek-flash" list="modelList">
-      <datalist id="modelList"><option value="deepseek-flash"></datalist>
+      <input id="modelInput" type="text" placeholder="google/gemini-3.5-flash" list="modelList">
+      <datalist id="modelList"><option value="google/gemini-3.5-flash"></datalist>
     </label>
-    <p class="hint">Leave empty to use deepseek-flash. It is the only DeepSeek model that can read images.</p>
+    <p class="hint">Leave empty to use google/gemini-3.5-flash.</p>
     <div class="dlg-actions">
       <button value="cancel" class="btn ghost">Close</button>
       <button id="saveSettings" value="ok" class="btn">Save</button>
