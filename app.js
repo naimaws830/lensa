@@ -1,17 +1,17 @@
 /* =====================================================================
    Wildlife Photo Coach – realme 16 Pro+ 5G
-   Tutorial + checklist + EXIF reader + AI photo checker (Kimi API)
+   Tutorial + checklist + EXIF reader + AI photo checker (DeepSeek API)
    ===================================================================== */
 
-// The API key is NOT stored in this file. Each user pastes their own Kimi (Moonshot) API key
+// The API key is NOT stored in this file. Each user pastes their own DeepSeek API key
 // in the app (⚙ Settings). It is saved only in that browser (localStorage).
-const API_URL = "https://api.moonshot.ai/v1/chat/completions";
-const DEFAULT_MODEL = "kimi-k3.1-pro";   // Kimi K3 series: images + always-on reasoning. Alternative: kimi-k3
+const API_URL = "https://api.deepseek.com/chat/completions";
+const DEFAULT_MODEL = "deepseek-flash";   // the only DeepSeek model that accepts images (V4.1 Flash, thinking on by default). deepseek-v4-pro has NO vision.
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const getKey = () => (localStorage.getItem("wp_kimi_key") || "").trim().replace(/^bearer\s+/i, "").replace(/^["']|["']$/g, "");
-const getModel = () => (localStorage.getItem("wp_kimi_model") || DEFAULT_MODEL).trim();
+const getKey = () => (localStorage.getItem("wp_ds_key") || "").trim().replace(/^bearer\s+/i, "").replace(/^["']|["']$/g, "");
+const getModel = () => (localStorage.getItem("wp_ds_model") || DEFAULT_MODEL).trim();
 
 /* ---------------------------- content ---------------------------- */
 const fig = (k, cap, wide) => `<figure>${ILL[k].replace('class="ill', wide ? 'class="ill wide' : 'class="ill')}<figcaption>${cap}</figcaption></figure>`;
@@ -204,7 +204,7 @@ async function prepImage(file) {
   for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += y; if (y < 25) lo++; if (y > 235) hi++; }
   const stats = { mean: sum / n, shadowClip: 100 * lo / n, highlightClip: 100 * hi / n };
   // downscaled copy for the AI (original file is never changed)
-  const max = 1600, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const max = 1280, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const c2 = document.createElement("canvas"); c2.width = Math.round(img.naturalWidth * sc); c2.height = Math.round(img.naturalHeight * sc);
   c2.getContext("2d").drawImage(img, 0, 0, c2.width, c2.height);
   return { url: objUrl, stats, ai: c2.toDataURL("image/jpeg", 0.85), width: img.naturalWidth, height: img.naturalHeight };
@@ -279,7 +279,7 @@ Reply with ONLY one JSON object (no markdown) in this exact shape:
  "draft_description": "3–4 sentence description the student can adapt: subject, challenge, technique, camera settings from the EXIF"
 }`;
 
-const TECH_LIST = `field of view: wide-angle environmental shot, telephoto background compression; exposure: well exposed, low-key (dark), high-key (bright), frozen motion (fast shutter), motion blur (slow shutter); lighting: hard light, soft light, backlight / rim light, side light, fill flash, golden-hour light; composition: ${RULES.join(", ")}; also: shallow depth of field / subject isolation, low angle / eye-level point of view`;
+const TECH_LIST = `ONLY these techniques from the lecture notes (never name anything else): Field of view (wide angle vs narrow/tele, background compression); Exposure (well exposed, under exposed, over exposed); Aperture / depth of field (wide aperture isolating the subject from the background, small aperture keeping everything in focus); Shutter speed (fast = freezing motion, slow = motion blur / panning); Lighting (hard light, soft light, ambient light, artificial light / flash, fill-flash, diffused or reflected light, light direction: front / side / back, warm vs cool colour temperature); Composition (rule of thirds, rule of odds, rule of space, golden ratio, framing, contrast - colour or luminance, texture, shapes and patterns, leading lines, perspective, point of view, subject-foreground-background)`;
 const PORT_SCHEMA = `${RATING_GUIDE}
 Reply with ONLY one JSON object (no markdown) in this exact shape:
 {
@@ -300,8 +300,8 @@ Rules for "techniques": list up to 3 that are REALLY visible, best first (fit_ou
 
 async function callAI(userContent, systemExtra = "") {
   const key = getKey();
-  if (!key) throw new Error("No API key yet. Tap ⚙ (top right), paste your Kimi API key, press Save, then try again.");
-  if (key.startsWith("sk-or-")) throw new Error("That is an OpenRouter key. This app now talks to Kimi directly, so paste a Kimi (Moonshot) API key from platform.kimi.ai ▸ API Keys instead, in ⚙.");
+  if (!key) throw new Error("No API key yet. Tap ⚙ (top right), paste your DeepSeek API key, press Save, then try again.");
+  if (key.startsWith("sk-or-")) throw new Error("That is an OpenRouter key. This app now talks to DeepSeek directly, so paste a DeepSeek API key from platform.deepseek.com in ⚙.");
   const headers = { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" };
   let res;
   try {
@@ -309,20 +309,21 @@ async function callAI(userContent, systemExtra = "") {
     method: "POST",
     headers,
     body: JSON.stringify({
-      model: getModel(), max_completion_tokens: 16000, reasoning_effort: "high", response_format: { type: "json_object" },
+      model: getModel(), max_tokens: 24000, reasoning_effort: "high",
       messages: [
         { role: "system", content: "You are a strict but encouraging marker for a university wildlife photography course (STU1023), photos taken on a smartphone. Judge only what you can see plus the metadata given. Be specific and honest, do not flatter. You cannot verify authenticity, so never claim a photo is original or AI-free. The phone is a realme 16 Pro+ 5G: main lens 1x (~23 mm equiv.), periscope tele 3.5x (~80 mm equiv.), fixed apertures. Judge focal length from the EXIF numbers when they are given, otherwise from the pictures themselves (never penalise missing EXIF), and when you suggest re-shoots only mention the 1x and 3.5x lenses. " + systemExtra },
         { role: "user", content: userContent }
       ]
     })
   });
-  } catch (e) { throw new Error("Could not reach the Kimi API. Check your internet connection. " + e.message); }
+  } catch (e) { throw new Error("Could not reach the DeepSeek API. Check your internet connection. " + e.message); }
   const txt = await res.text();
   let j; try { j = JSON.parse(txt); } catch { throw new Error(`Unexpected reply (HTTP ${res.status}): ${txt.slice(0, 200)}`); }
   if (!res.ok) {
     const m = j.error?.message || txt.slice(0, 200);
     if (res.status === 401) throw new Error("API key rejected (401). Check the key in ⚙ Settings. " + m);
-    if (res.status === 402 || res.status === 429 || /quota|balance|insufficient|overload/i.test(m)) throw new Error(`Kimi says: ${m} (HTTP ${res.status}). This usually means your Kimi account balance is empty or you are sending requests too fast. Check platform.kimi.ai ▸ Billing, wait a minute and retry.`);
+    if (res.status === 402) throw new Error(`DeepSeek says: ${m} (HTTP 402). Your DeepSeek account balance is empty. Top up at platform.deepseek.com ▸ Top up.`);
+    if (res.status === 429 || /overload|rate/i.test(m)) throw new Error(`DeepSeek says: ${m} (HTTP ${res.status}). Too many requests or the server is busy. Wait a minute and try again.`);
     if (res.status === 404 || /model/i.test(m)) throw new Error(`Model problem: ${m}. Current model: ${getModel()}. Change it in ⚙ Settings.`);
     throw new Error(`HTTP ${res.status}: ${m}`);
   }
@@ -398,8 +399,8 @@ function renderHome() {
    <li>Shoot JPEG and submit the <b>original</b> file. No editing, cropping, resizing, filters or converting.</li>
    <li>For the <b>submission</b>, keep the original file with its metadata (EXIF). A photo with no verifiable EXIF gets no marks. This app does <b>not</b> need EXIF to check a photo, so you can use any copy here.</li>
    <li>Subjects must be <b>wild</b> animals (not pets, farm or zoo animals).</li></ul>
-   <div class="okbox"><b>First time?</b> Tap <b>⚙</b> (top right), paste your own Kimi API key (from platform.kimi.ai) and press Save. The key stays in this browser only. The tutorials and instant checks work without it.</div>
-   <div class="warnbox"><b>About the AI checker:</b> it is a second opinion, not the marker. It cannot prove a photo is original, and it can be wrong. Your lecturer's rubric decides. Photos are sent (downsized) to the Kimi API (Moonshot AI) when you tap Check.</div>
+   <div class="okbox"><b>First time?</b> Tap <b>⚙</b> (top right), paste your own DeepSeek API key (from platform.deepseek.com) and press Save. The key stays in this browser only. The tutorials and instant checks work without it.</div>
+   <div class="warnbox"><b>About the AI checker:</b> it is a second opinion, not the marker. It cannot prove a photo is original, and it can be wrong. Your lecturer's rubric decides. Photos are sent (downsized) to the DeepSeek API when you tap Check.</div>
    <div class="note">The phone screens in the tutorials are my drawings, not screenshots. Your menus may look a little different.</div></div>`;
 }
 
@@ -632,10 +633,10 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 $("#menuBtn").addEventListener("click", () => nav.classList.toggle("open"));
-$("#settingsBtn").addEventListener("click", () => { $("#keyInput").value = localStorage.getItem("wp_kimi_key") || ""; $("#modelInput").value = localStorage.getItem("wp_kimi_model") || ""; $("#settingsDlg").showModal(); });
+$("#settingsBtn").addEventListener("click", () => { $("#keyInput").value = localStorage.getItem("wp_ds_key") || ""; $("#modelInput").value = localStorage.getItem("wp_ds_model") || ""; $("#settingsDlg").showModal(); });
 $("#saveSettings").addEventListener("click", () => {
   const k = $("#keyInput").value.trim(), m = $("#modelInput").value.trim();
-  k ? localStorage.setItem("wp_kimi_key", k) : localStorage.removeItem("wp_kimi_key");
-  m ? localStorage.setItem("wp_kimi_model", m) : localStorage.removeItem("wp_kimi_model");
+  k ? localStorage.setItem("wp_ds_key", k) : localStorage.removeItem("wp_ds_key");
+  m ? localStorage.setItem("wp_ds_model", m) : localStorage.removeItem("wp_ds_model");
 });
 route();

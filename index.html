@@ -21,15 +21,15 @@
 <dialog id="settingsDlg">
   <form method="dialog" class="dlg">
     <h3>⚙ Settings</h3>
-    <label>Kimi API key
+    <label>DeepSeek API key
       <input id="keyInput" type="password" placeholder="sk-..." autocomplete="off">
     </label>
-    <p class="hint">Saved only in this browser. It is sent only to api.moonshot.ai (Kimi) and is never written in the website's files.</p>
+    <p class="hint">Saved only in this browser. It is sent only to api.deepseek.com (DeepSeek) and is never written in the website's files.</p>
     <label>AI model
-      <input id="modelInput" type="text" placeholder="kimi-k3.1-pro" list="modelList">
-      <datalist id="modelList"><option value="kimi-k3.1-pro"><option value="kimi-k3"></datalist>
+      <input id="modelInput" type="text" placeholder="deepseek-flash" list="modelList">
+      <datalist id="modelList"><option value="deepseek-flash"></datalist>
     </label>
-    <p class="hint">Leave empty to use kimi-k3.1-pro (Kimi K3 series: reads images and reasons). Alternative: kimi-k3.</p>
+    <p class="hint">Leave empty to use deepseek-flash. It is the only DeepSeek model that can read images.</p>
     <div class="dlg-actions">
       <button value="cancel" class="btn ghost">Close</button>
       <button id="saveSettings" value="ok" class="btn">Save</button>
