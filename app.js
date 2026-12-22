@@ -1,17 +1,17 @@
 /* =====================================================================
    Wildlife Photo Coach – realme 16 Pro+ 5G
-   Tutorial + checklist + EXIF reader + AI photo checker (OpenRouter)
+   Tutorial + checklist + EXIF reader + AI photo checker (Kimi API)
    ===================================================================== */
 
-// The API key is NOT stored in this file. Each user pastes their own OpenRouter key
+// The API key is NOT stored in this file. Each user pastes their own Kimi (Moonshot) API key
 // in the app (⚙ Settings). It is saved only in that browser (localStorage).
-const API_URL = "https://openrouter.ai/api/v1/chat/completions";
-const DEFAULT_MODEL = "moonshotai/kimi-k3";   // newest Kimi: multimodal (images) + reasoning. Fallbacks: moonshotai/kimi-k2.6, moonshotai/kimi-k2.5
+const API_URL = "https://api.moonshot.ai/v1/chat/completions";
+const DEFAULT_MODEL = "kimi-k3.1-pro";   // Kimi K3 series: images + always-on reasoning. Alternative: kimi-k3
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const getKey = () => (localStorage.getItem("wp_key") || "").trim();
-const getModel = () => (localStorage.getItem("wp_model") || DEFAULT_MODEL).trim();
+const getKey = () => (localStorage.getItem("wp_kimi_key") || "").trim().replace(/^bearer\s+/i, "").replace(/^["']|["']$/g, "");
+const getModel = () => (localStorage.getItem("wp_kimi_model") || DEFAULT_MODEL).trim();
 
 /* ---------------------------- content ---------------------------- */
 const fig = (k, cap, wide) => `<figure>${ILL[k].replace('class="ill', wide ? 'class="ill wide' : 'class="ill')}<figcaption>${cap}</figcaption></figure>`;
@@ -300,28 +300,29 @@ Rules for "techniques": list up to 3 that are REALLY visible, best first (fit_ou
 
 async function callAI(userContent, systemExtra = "") {
   const key = getKey();
-  if (!key) throw new Error("No API key yet. Tap ⚙ (top right), paste your OpenRouter key, press Save, then try again.");
-  const headers = { "Authorization": `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Wildlife Photo Coach" };
+  if (!key) throw new Error("No API key yet. Tap ⚙ (top right), paste your Kimi API key, press Save, then try again.");
+  if (key.startsWith("sk-or-")) throw new Error("That is an OpenRouter key. This app now talks to Kimi directly, so paste a Kimi (Moonshot) API key from platform.kimi.ai ▸ API Keys instead, in ⚙.");
+  const headers = { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" };
   let res;
   try {
     res = await fetch(API_URL, {
     method: "POST",
     headers,
     body: JSON.stringify({
-      model: getModel(), temperature: 0.2, max_tokens: 12000,
+      model: getModel(), max_completion_tokens: 16000, reasoning_effort: "high", response_format: { type: "json_object" },
       messages: [
         { role: "system", content: "You are a strict but encouraging marker for a university wildlife photography course (STU1023), photos taken on a smartphone. Judge only what you can see plus the metadata given. Be specific and honest, do not flatter. You cannot verify authenticity, so never claim a photo is original or AI-free. The phone is a realme 16 Pro+ 5G: main lens 1x (~23 mm equiv.), periscope tele 3.5x (~80 mm equiv.), fixed apertures. Judge focal length from the EXIF numbers when they are given, otherwise from the pictures themselves (never penalise missing EXIF), and when you suggest re-shoots only mention the 1x and 3.5x lenses. " + systemExtra },
         { role: "user", content: userContent }
       ]
     })
   });
-  } catch (e) { throw new Error("Could not reach OpenRouter. Check your internet connection. " + e.message); }
+  } catch (e) { throw new Error("Could not reach the Kimi API. Check your internet connection. " + e.message); }
   const txt = await res.text();
   let j; try { j = JSON.parse(txt); } catch { throw new Error(`Unexpected reply (HTTP ${res.status}): ${txt.slice(0, 200)}`); }
   if (!res.ok) {
     const m = j.error?.message || txt.slice(0, 200);
     if (res.status === 401) throw new Error("API key rejected (401). Check the key in ⚙ Settings. " + m);
-    if (res.status === 402) throw new Error("OpenRouter says you are out of credits (402). " + m);
+    if (res.status === 402 || res.status === 429 || /quota|balance|insufficient|overload/i.test(m)) throw new Error(`Kimi says: ${m} (HTTP ${res.status}). This usually means your Kimi account balance is empty or you are sending requests too fast. Check platform.kimi.ai ▸ Billing, wait a minute and retry.`);
     if (res.status === 404 || /model/i.test(m)) throw new Error(`Model problem: ${m}. Current model: ${getModel()}. Change it in ⚙ Settings.`);
     throw new Error(`HTTP ${res.status}: ${m}`);
   }
@@ -397,8 +398,8 @@ function renderHome() {
    <li>Shoot JPEG and submit the <b>original</b> file. No editing, cropping, resizing, filters or converting.</li>
    <li>For the <b>submission</b>, keep the original file with its metadata (EXIF). A photo with no verifiable EXIF gets no marks. This app does <b>not</b> need EXIF to check a photo, so you can use any copy here.</li>
    <li>Subjects must be <b>wild</b> animals (not pets, farm or zoo animals).</li></ul>
-   <div class="okbox"><b>First time?</b> Tap <b>⚙</b> (top right), paste your own OpenRouter API key and press Save. The key stays in this browser only. The tutorials and instant checks work without it.</div>
-   <div class="warnbox"><b>About the AI checker:</b> it is a second opinion, not the marker. It cannot prove a photo is original, and it can be wrong. Your lecturer's rubric decides. Photos are sent (downsized) to OpenRouter when you tap Check.</div>
+   <div class="okbox"><b>First time?</b> Tap <b>⚙</b> (top right), paste your own Kimi API key (from platform.kimi.ai) and press Save. The key stays in this browser only. The tutorials and instant checks work without it.</div>
+   <div class="warnbox"><b>About the AI checker:</b> it is a second opinion, not the marker. It cannot prove a photo is original, and it can be wrong. Your lecturer's rubric decides. Photos are sent (downsized) to the Kimi API (Moonshot AI) when you tap Check.</div>
    <div class="note">The phone screens in the tutorials are my drawings, not screenshots. Your menus may look a little different.</div></div>`;
 }
 
@@ -631,10 +632,10 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 $("#menuBtn").addEventListener("click", () => nav.classList.toggle("open"));
-$("#settingsBtn").addEventListener("click", () => { $("#keyInput").value = localStorage.getItem("wp_key") || ""; $("#modelInput").value = localStorage.getItem("wp_model") || ""; $("#settingsDlg").showModal(); });
+$("#settingsBtn").addEventListener("click", () => { $("#keyInput").value = localStorage.getItem("wp_kimi_key") || ""; $("#modelInput").value = localStorage.getItem("wp_kimi_model") || ""; $("#settingsDlg").showModal(); });
 $("#saveSettings").addEventListener("click", () => {
   const k = $("#keyInput").value.trim(), m = $("#modelInput").value.trim();
-  k ? localStorage.setItem("wp_key", k) : localStorage.removeItem("wp_key");
-  m ? localStorage.setItem("wp_model", m) : localStorage.removeItem("wp_model");
+  k ? localStorage.setItem("wp_kimi_key", k) : localStorage.removeItem("wp_kimi_key");
+  m ? localStorage.setItem("wp_kimi_model", m) : localStorage.removeItem("wp_kimi_model");
 });
 route();

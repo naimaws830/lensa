@@ -1,6 +1,6 @@
 # Wildlife Photo Coach
 
-Tutorials, checklists and an AI photo checker (Kimi K3 via OpenRouter, changeable in Settings) for the STU1023 wildlife photography assignments, written for the realme 16 Pro+ 5G.
+Tutorials, checklists and an AI photo checker (Kimi K3 via the Kimi API, changeable in Settings) for the STU1023 wildlife photography assignments, written for the realme 16 Pro+ 5G.
 
 Plain HTML, CSS and JavaScript. No build step and no server.
 
@@ -8,7 +8,7 @@ Plain HTML, CSS and JavaScript. No build step and no server.
 
 ## Use it
 
-Open the site, tap **⚙**, paste your own OpenRouter API key and press **Save**. The key is stored only in your browser and is sent only to openrouter.ai. It is not in any file of this repo.
+Open the site, tap **⚙**, paste your own Kimi API key (platform.kimi.ai) and press **Save**. The key is stored only in your browser and is sent only to api.moonshot.ai. It is not in any file of this repo.
 
 The tutorials, checklists and instant photo checks work without a key. The AI check needs one.
 
