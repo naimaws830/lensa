@@ -6,7 +6,7 @@
 // The API key is NOT stored in this file. Each user pastes their own OpenRouter key
 // in the app (⚙ Settings). It is saved only in that browser (localStorage).
 const API_URL = "https://openrouter.ai/api/v1/chat/completions";
-const DEFAULT_MODEL = "google/gemini-3.5-flash";
+const DEFAULT_MODEL = "moonshotai/kimi-k3";   // newest Kimi: multimodal (images) + reasoning. Fallbacks: moonshotai/kimi-k2.6, moonshotai/kimi-k2.5
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -204,7 +204,7 @@ async function prepImage(file) {
   for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += y; if (y < 25) lo++; if (y > 235) hi++; }
   const stats = { mean: sum / n, shadowClip: 100 * lo / n, highlightClip: 100 * hi / n };
   // downscaled copy for the AI (original file is never changed)
-  const max = 1280, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const max = 1600, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const c2 = document.createElement("canvas"); c2.width = Math.round(img.naturalWidth * sc); c2.height = Math.round(img.naturalHeight * sc);
   c2.getContext("2d").drawImage(img, 0, 0, c2.width, c2.height);
   return { url: objUrl, stats, ai: c2.toDataURL("image/jpeg", 0.85), width: img.naturalWidth, height: img.naturalHeight };
@@ -261,11 +261,15 @@ function exifLine(e) {
   if (!e.ok) return "EXIF: not available (this copy has no camera data). Judge only from the picture, and do not penalise the student for missing metadata";
   return `EXIF: camera ${[e.make, e.model].filter(Boolean).join(" ") || "?"}; focal ${fmtFocal(e)}; ISO ${e.iso ?? "?"}; shutter ${fmtShutter(e.exposure)}; aperture ${fmtF(e.fnumber)}; exposure bias ${e.bias ?? "?"}; software ${e.software || "none"}`;
 }
-const SCHEMA = `Reply with ONLY one JSON object (no markdown) in this exact shape:
+const RATING_GUIDE = `RATING SCALE (be honest): 9-10 excellent, would score full marks; 7-8 good, meets the requirement with small flaws; 5-6 passable but a requirement is weak or unclear; 3-4 does not really meet the requirement; 0-2 fails / not usable. Give one rating per photo and one overall rating for the set.`;
+const SCHEMA = `${RATING_GUIDE}
+Reply with ONLY one JSON object (no markdown) in this exact shape:
 {
  "verdict": "meets | partly | not_yet",
  "verdict_reason": "one or two sentences: does the set do what the assignment asks, yes or no, and why",
  "requirements": [{"requirement": "copy each numbered requirement text", "met": "yes|partly|no|unsure", "evidence": "what you can see that proves it"}],
+ "overall_rating_out_of_10": 0,
+ "photo_ratings": [{"photo": "the photo label", "rating_out_of_10": 0, "comment": "one sentence: why this rating"}],
  "technique_name": "short name of the technique/rule you see",
  "wildlife_subject": {"pass": true, "comment": "what animal; wild vs domestic/captive"},
  "criteria": [{"name": "…", "status": "pass|warn|fail", "comment": "specific, visible evidence"}],
@@ -274,6 +278,25 @@ const SCHEMA = `Reply with ONLY one JSON object (no markdown) in this exact shap
  "how_to_fix": ["concrete re-shoot instructions for a realme 16 Pro+ phone"],
  "draft_description": "3–4 sentence description the student can adapt: subject, challenge, technique, camera settings from the EXIF"
 }`;
+
+const TECH_LIST = `field of view: wide-angle environmental shot, telephoto background compression; exposure: well exposed, low-key (dark), high-key (bright), frozen motion (fast shutter), motion blur (slow shutter); lighting: hard light, soft light, backlight / rim light, side light, fill flash, golden-hour light; composition: ${RULES.join(", ")}; also: shallow depth of field / subject isolation, low angle / eye-level point of view`;
+const PORT_SCHEMA = `${RATING_GUIDE}
+Reply with ONLY one JSON object (no markdown) in this exact shape:
+{
+ "title": "short caption for the photo",
+ "score_out_of_10": 0,
+ "verdict": "meets | partly | not_yet",
+ "verdict_reason": "is this portfolio-worthy, and why (1-2 sentences)",
+ "wildlife_subject": {"pass": true, "comment": "what animal; wild vs domestic/captive"},
+ "techniques": [{"name": "technique name from the list", "fit_out_of_100": 0, "evidence": "what in the photo shows it"}],
+ "best_technique": "name of the number 1 technique, or null",
+ "no_technique": false,
+ "criteria": [{"name": "Focus & sharpness / Exposure / Composition / Subject & story / Background", "status": "pass|warn|fail", "comment": "specific evidence"}],
+ "problems": ["what weakens the photo"],
+ "how_to_fix": ["how to shoot it better next time"],
+ "draft_description": "3-5 sentences ready to paste into the portfolio template: the subject, one realistic challenge, the technique(s) used and the camera settings from the EXIF if given"
+}
+Rules for "techniques": list up to 3 that are REALLY visible, best first (fit_out_of_100 = how clearly it is used). If fewer than 3 are clear, list fewer. If no technique is clearly used, return an empty list, set best_technique to null and no_technique to true, and say so honestly in draft_description.`;
 
 async function callAI(userContent, systemExtra = "") {
   const key = getKey();
@@ -285,7 +308,7 @@ async function callAI(userContent, systemExtra = "") {
     method: "POST",
     headers,
     body: JSON.stringify({
-      model: getModel(), temperature: 0.2, max_tokens: 8000, response_format: { type: "json_object" },
+      model: getModel(), temperature: 0.2, max_tokens: 12000,
       messages: [
         { role: "system", content: "You are a strict but encouraging marker for a university wildlife photography course (STU1023), photos taken on a smartphone. Judge only what you can see plus the metadata given. Be specific and honest, do not flatter. You cannot verify authenticity, so never claim a photo is original or AI-free. The phone is a realme 16 Pro+ 5G: main lens 1x (~23 mm equiv.), periscope tele 3.5x (~80 mm equiv.), fixed apertures. Judge focal length from the EXIF numbers when they are given, otherwise from the pictures themselves (never penalise missing EXIF), and when you suggest re-shoots only mention the 1x and 3.5x lenses. " + systemExtra },
         { role: "user", content: userContent }
@@ -467,6 +490,8 @@ ${t.reqs.map((r, i) => `${i + 1}. ${r}`).join("\n")}
 The photos below are in this order. Each has the student's label and metadata.
 ${t.slots.map((s, i) => `Photo ${i + 1} = "${s.label}". ${s.rule ? `Student says they used: ${$(`select[data-rule="${s.id}"]`).value}. ` : ""}${exifLine(S[s.id].exif)}. Average brightness ${S[s.id].stats.mean.toFixed(0)}/255.`).join("\n")}
 
+Give each photo a rating_out_of_10 in "photo_ratings" (use the exact photo labels above) and an overall_rating_out_of_10 for how well the set meets the assignment.
+
 Local checks already found: ${lc.general.map(g => g[1]).join(" | ") || "none"}
 
 ${SCHEMA}` }];
@@ -479,6 +504,35 @@ ${SCHEMA}` }];
   btn.disabled = false; btn.textContent = "Check again";
 }
 
+const rateWord = n => { n = Number(n); return isNaN(n) ? "" : n >= 9 ? "Excellent" : n >= 7 ? "Good" : n >= 5 ? "Passable" : n >= 3 ? "Weak" : "Not usable"; };
+const copyBlock = t => `<pre class="copy">${esc(t)}</pre><button class="btn ghost" data-copy="1">Copy</button>`;
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-copy]"); if (!b) return;
+  const pre = b.previousElementSibling; if (!pre) return;
+  navigator.clipboard?.writeText(pre.textContent).then(() => { b.textContent = "Copied ✓"; setTimeout(() => b.textContent = "Copy", 1500); });
+});
+
+function renderPort(r) {
+  const list = a => (a || []).map(x => `<li>${esc(x)}</li>`).join("");
+  const vmap = { meets: ["okbox", "✅ Portfolio-worthy"], partly: ["note", "⚠ Okay, could be stronger"], not_yet: ["warnbox", "❌ Probably not one of your best"] };
+  const v = vmap[r.verdict] || ["note", ""];
+  const techs = (r.techniques || []).slice(0, 3);
+  const medals = ["🥇", "🥈", "🥉"];
+  const techHtml = (r.no_technique || !techs.length)
+    ? `<div class="warnbox"><b>No clear technique used in this photo.</b> It is fine as a record shot, but it will not show a lecture technique.</div>`
+    : `<h3>Techniques in this photo (best fit first)</h3>` + techs.map((t, i) => `<div class="crit"><div style="font-size:22px">${medals[i]}</div><div><b>${esc(t.name)}</b> <span class="chip ${i === 0 ? "ok" : "gray"}">${esc(t.fit_out_of_100)}/100</span><br>${esc(t.evidence)}</div></div>`).join("") + (r.best_technique ? `<div class="okbox"><b>Best fit (#1):</b> ${esc(r.best_technique)}</div>` : "");
+  return `<div class="result">
+   ${v[1] ? `<div class="${v[0]}"><b>${v[1]}</b>${r.verdict_reason ? `<br>${esc(r.verdict_reason)}` : ""}</div>` : ""}
+   <div class="row"><div class="score">${esc(r.score_out_of_10 ?? "?")}/10</div><div><b>${rateWord(r.score_out_of_10)}</b>${r.title ? `<div class="hint">Suggested title: ${esc(r.title)}</div>` : ""}</div></div>
+   ${r.wildlife_subject ? `<div class="crit">${chipFor(r.wildlife_subject.pass ? "ok" : "bad")}<div><b>Wildlife subject:</b> ${esc(r.wildlife_subject.comment)}</div></div>` : ""}
+   ${techHtml}
+   ${(r.criteria || []).map(c => `<div class="crit">${chipFor(c.status === "pass" ? "ok" : c.status === "fail" ? "bad" : "warn")}<div><b>${esc(c.name)}</b><br>${esc(c.comment)}</div></div>`).join("")}
+   ${(r.problems || []).length ? `<h3>Could be better</h3><ul>${list(r.problems)}</ul>` : ""}
+   ${(r.how_to_fix || []).length ? `<h3>Next time</h3><ul>${list(r.how_to_fix)}</ul>` : ""}
+   ${r.draft_description ? `<h3>Description to copy</h3>${copyBlock(r.draft_description)}` : ""}
+  </div>`;
+}
+
 function renderAI(r) {
   const m = r.estimated_marks || {};
   const total = (Number(m.technique_out_of_3) || 0) + (Number(m.wildlife_out_of_1) || 0);
@@ -489,13 +543,15 @@ function renderAI(r) {
   return `<div class="result">
    <div class="${v[0]}" style="font-size:16px"><b>${v[1]}</b>${r.verdict_reason ? `<br>${esc(r.verdict_reason)}` : ""}</div>
    ${(r.requirements || []).length ? `<h3>Assignment requirements</h3>${r.requirements.map(q => `<div class="crit">${chipFor(reqIcon(q.met))}<div><b>${esc(q.requirement)}</b><br><span class="hint">${esc(q.met)}</span> ${esc(q.evidence)}</div></div>`).join("")}` : ""}
+   ${r.overall_rating_out_of_10 != null ? `<div class="row"><div class="score">${esc(r.overall_rating_out_of_10)}/10</div><div><b>${rateWord(r.overall_rating_out_of_10)}</b><div class="hint">overall rating of this set</div></div></div>` : ""}
+   ${(r.photo_ratings || []).length ? `<h3>Rating per photo</h3><table class="t"><tr><th>Photo</th><th>Rating</th><th>Why</th></tr>${r.photo_ratings.map(q => `<tr><td>${esc(q.photo)}</td><td><b>${esc(q.rating_out_of_10)}/10</b><br><span class="hint">${rateWord(q.rating_out_of_10)}</span></td><td>${esc(q.comment)}</td></tr>`).join("")}</table>` : ""}
    <div class="row"><div class="score">${total}/4</div><div class="hint">estimated technique (${esc(m.technique_out_of_3 ?? "?")}/3) + wildlife (${esc(m.wildlife_out_of_1 ?? "?")}/1). The description mark (+1) comes from your own text.</div></div>
    ${r.technique_name ? `<p><b>Technique seen:</b> ${esc(r.technique_name)}</p>` : ""}
    ${r.wildlife_subject ? `<div class="crit">${chipFor(r.wildlife_subject.pass ? "ok" : "bad")}<div><b>Wildlife subject:</b> ${esc(r.wildlife_subject.comment)}</div></div>` : ""}
    ${(r.criteria || []).map(c => `<div class="crit">${chipFor(c.status === "pass" ? "ok" : c.status === "fail" ? "bad" : "warn")}<div><b>${esc(c.name)}</b><br>${esc(c.comment)}</div></div>`).join("")}
    ${(r.problems || []).length ? `<h3>Could lose marks</h3><ul>${list(r.problems)}</ul>` : ""}
    ${(r.how_to_fix || []).length ? `<h3>How to fix</h3><ul>${list(r.how_to_fix)}</ul>` : ""}
-   ${r.draft_description ? `<h3>Draft description (edit it into your own words)</h3><pre class="copy">${esc(r.draft_description)}</pre>` : ""}
+   ${r.draft_description ? `<h3>Description to copy (edit it into your own words)</h3>${copyBlock(r.draft_description)}` : ""}
    <p class="hint">AI opinions can be wrong. Treat this as advice, not a grade.</p></div>`;
 }
 
@@ -547,12 +603,13 @@ async function runPortfolio() {
     out.appendChild(div);
     try {
       const r = await callAI([{ type: "text", text:
-`Portfolio photo for a wildlife photography course (rubric: genuine wild animal, sharp subject, good exposure, clear composition/technique from: field of view, exposure, lighting, composition rules). ${exifLine(d.exif)}. Average brightness ${d.stats.mean.toFixed(0)}/255.
-Set "verdict" to meets / partly / not_yet for whether it is portfolio-worthy; the "requirements" array may list: Wild animal, Sharp focus, Exposure, Composition. Rate this single photo. In the JSON use technique_out_of_3 for overall technical+artistic quality (0–3), and criteria for: Focus & sharpness, Exposure, Composition, Subject/story, Background. Also add "title" (a short caption) and "score_out_of_10" to the JSON, and write draft_description with subject, a likely challenge, and the technique used.
+`Portfolio photo for a university wildlife photography course. Judge: genuine wild animal (not pet/zoo), sharp subject, exposure, composition, and which lecture techniques are actually used. ${exifLine(d.exif)}. Average brightness ${d.stats.mean.toFixed(0)}/255.
+Techniques to choose from: ${TECH_LIST}.
+Be strict: only list a technique if you can really see it.
 
-${SCHEMA}` }, { type: "image_url", image_url: { url: d.ai } }]);
+${PORT_SCHEMA}` }, { type: "image_url", image_url: { url: d.ai } }]);
       portfolio[i].result = r;
-      div.querySelector(".ai").innerHTML = `${r.title ? `<p><b>Suggested title:</b> ${esc(r.title)}</p>` : ""}${r.score_out_of_10 != null ? `<p><b>Score:</b> ${esc(r.score_out_of_10)}/10</p>` : ""}${renderAI(r)}<pre class="copy">${esc(paramsText("#" + (i + 1), d.exif))}</pre>`;
+      div.querySelector(".ai").innerHTML = `${renderPort(r)}<h3>Camera parameters for the template</h3><pre class="copy">${esc(paramsText("#" + (i + 1), d.exif))}</pre>`;
     } catch (e) {
       div.querySelector(".ai").innerHTML = `<div class="warnbox">${esc(e.message)}</div>`;
       if (/401|credits|API key/i.test(e.message)) break;

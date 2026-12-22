@@ -1,6 +1,6 @@
 # Wildlife Photo Coach
 
-Tutorials, checklists and an AI photo checker (Gemini 3.5 Flash via OpenRouter) for the STU1023 wildlife photography assignments, written for the realme 16 Pro+ 5G.
+Tutorials, checklists and an AI photo checker (Kimi K3 via OpenRouter, changeable in Settings) for the STU1023 wildlife photography assignments, written for the realme 16 Pro+ 5G.
 
 Plain HTML, CSS and JavaScript. No build step and no server.
 
