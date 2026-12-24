@@ -261,7 +261,7 @@ function exifLine(e) {
   if (!e.ok) return "EXIF: not available (this copy has no camera data). Judge only from the picture, and do not penalise the student for missing metadata";
   return `EXIF: camera ${[e.make, e.model].filter(Boolean).join(" ") || "?"}; focal ${fmtFocal(e)}; ISO ${e.iso ?? "?"}; shutter ${fmtShutter(e.exposure)}; aperture ${fmtF(e.fnumber)}; exposure bias ${e.bias ?? "?"}; software ${e.software || "none"}`;
 }
-const RATING_GUIDE = `RATING SCALE (be honest): 9-10 excellent, would score full marks; 7-8 good, meets the requirement with small flaws; 5-6 passable but a requirement is weak or unclear; 3-4 does not really meet the requirement; 0-2 fails / not usable. Give one rating per photo and one overall rating for the set.`;
+const RATING_GUIDE = `RATING SCALE (be honest): 9-10 excellent, would score full marks; 7-8 good, meets the requirement with small flaws; 5-6 passable but a requirement is weak or unclear; 3-4 does not really meet the requirement; 0-2 fails / not usable. Give one rating per photo and one overall rating for the set. RETAKE SETTINGS: also fill "retake_settings" with the exact realme 16 Pro+ camera settings to use for a re-shoot, one item per setting, only the settings that matter for the problem (examples: Lens (1x or 3.5x only), Mode (Pro), ISO, Shutter speed, EV, Focus (tap or MF), White balance, Torch/flash, Distance and angle, Grid). Give a concrete value for each (for example ISO "100", Shutter "1/250", EV "-2") and a "why" of ONE short line. Remember: in Pro mode the EV slider only works when ISO or shutter is on AUTO; if both are manual, change the shutter speed instead. If no re-shoot is needed, return an empty list.`;
 const SCHEMA = `${RATING_GUIDE}
 Reply with ONLY one JSON object (no markdown) in this exact shape:
 {
@@ -276,6 +276,7 @@ Reply with ONLY one JSON object (no markdown) in this exact shape:
  "estimated_marks": {"technique_out_of_3": 0, "wildlife_out_of_1": 0, "note": "description mark (1) is judged separately from the student's own text"},
  "problems": ["what would lose marks"],
  "how_to_fix": ["concrete re-shoot instructions for a realme 16 Pro+ phone"],
+ "retake_settings": [{"setting": "ISO", "value": "100", "why": "one short line"}],
  "draft_description": "3–4 sentence description the student can adapt: subject, challenge, technique, camera settings from the EXIF"
 }`;
 
@@ -294,11 +295,12 @@ Reply with ONLY one JSON object (no markdown) in this exact shape:
  "criteria": [{"name": "Focus & sharpness / Exposure / Composition / Subject & story / Background", "status": "pass|warn|fail", "comment": "specific evidence"}],
  "problems": ["what weakens the photo"],
  "how_to_fix": ["how to shoot it better next time"],
+ "retake_settings": [{"setting": "ISO", "value": "100", "why": "one short line"}],
  "draft_description": "3-5 sentences ready to paste into the portfolio template: the subject, one realistic challenge, the technique(s) used and the camera settings from the EXIF if given"
 }
 Rules for "techniques": list up to 3 that are REALLY visible, best first (fit_out_of_100 = how clearly it is used). If fewer than 3 are clear, list fewer. If no technique is clearly used, return an empty list, set best_technique to null and no_technique to true, and say so honestly in draft_description.`;
 
-async function callAI(userContent, systemExtra = "") {
+async function callAI(userContent, systemExtra = "", maxTokens = 8000) {
   const key = getKey();
   if (!key) throw new Error("No API key yet. Tap ⚙ (top right), paste your OpenRouter API key, press Save, then try again.");
   if (!key.startsWith("sk-or-")) throw new Error("That does not look like an OpenRouter key. OpenRouter keys start with sk-or-. Paste it again in ⚙.");
@@ -309,7 +311,7 @@ async function callAI(userContent, systemExtra = "") {
     method: "POST",
     headers,
     body: JSON.stringify({
-      model: getModel(), max_tokens: 16000, response_format: { type: "json_object" },
+      model: getModel(), max_tokens: maxTokens, response_format: { type: "json_object" },
       messages: [
         { role: "system", content: "You are a strict but encouraging marker for a university wildlife photography course (STU1023), photos taken on a smartphone. Judge only what you can see plus the metadata given. Be specific and honest, do not flatter. You cannot verify authenticity, so never claim a photo is original or AI-free. The phone is a realme 16 Pro+ 5G: main lens 1x (~23 mm equiv.), periscope tele 3.5x (~80 mm equiv.), fixed apertures. Judge focal length from the EXIF numbers when they are given, otherwise from the pictures themselves (never penalise missing EXIF), and when you suggest re-shoots only mention the 1x and 3.5x lenses. " + systemExtra },
         { role: "user", content: userContent }
@@ -322,6 +324,8 @@ async function callAI(userContent, systemExtra = "") {
   if (!res.ok) {
     const m = j.error?.message || txt.slice(0, 200);
     if (res.status === 401) throw new Error("API key rejected (401). Check the key in ⚙ Settings. " + m);
+    const afford = /afford (\d+)/i.exec(m);
+    if (res.status === 402 && afford && maxTokens > 1500) return callAI(userContent, systemExtra, Math.max(1200, Number(afford[1]) - 150));
     if (res.status === 402 || /credit/i.test(m)) throw new Error(`OpenRouter says: ${m} (HTTP ${res.status}). Your OpenRouter credits are used up. Add credits at openrouter.ai/credits.`);
     if (res.status === 429 || /overload|rate/i.test(m)) throw new Error(`OpenRouter says: ${m} (HTTP ${res.status}). Too many requests or the server is busy. Wait a minute and try again.`);
     if (res.status === 404 || /model/i.test(m)) throw new Error(`Model problem: ${m}. Current model: ${getModel()}. Change it in ⚙ Settings.`);
@@ -361,7 +365,7 @@ function repairJson(raw) {
 
 /* ---------------------------- rendering ---------------------------- */
 const view = $("#view"), nav = $("#nav");
-const ROUTES = [["home", "🏠 Start here"], ["setup", "🔧 Phone setup"], ["exif", "🔍 Check my photo data"], ["a1", "📐 " + TASKS.a1.nav], ["a2", "☀ " + TASKS.a2.nav], ["a3", "💡 " + TASKS.a3.nav], ["a4", "🖼 " + TASKS.a4.nav], ["portfolio", "📁 Portfolio"]];
+const ROUTES = [["home", "🏠 Start here"], ["setup", "🔧 Phone setup"], ["exif", "🔍 Check my photo data"], ["a1", "📐 " + TASKS.a1.nav], ["a2", "☀ " + TASKS.a2.nav], ["a3", "💡 " + TASKS.a3.nav], ["a4", "🖼 " + TASKS.a4.nav], ["comp", "🎯 Composition check"], ["portfolio", "📁 Portfolio"]];
 
 function progress(id) {
   const t = TASKS[id]; const items = id === "setup" ? SETUP_CHECK : t?.checklist;
@@ -512,6 +516,7 @@ async function runTask(id) {
   btn.disabled = false; btn.textContent = "Check again";
 }
 
+const retakeHtml = r => (r.retake_settings || []).length ? `<h3>⚙ Re-shoot settings (Pro mode)</h3><ul class="retake">${r.retake_settings.map(x => `<li><b>${esc(x.setting)}:</b> ${esc(x.value)}<br><span class="hint">${esc(x.why)}</span></li>`).join("")}</ul>` : "";
 const rateWord = n => { n = Number(n); return isNaN(n) ? "" : n >= 9 ? "Excellent" : n >= 7 ? "Good" : n >= 5 ? "Passable" : n >= 3 ? "Weak" : "Not usable"; };
 const copyBlock = t => `<pre class="copy">${esc(t)}</pre><button class="btn ghost" data-copy="1">Copy</button>`;
 document.addEventListener("click", e => {
@@ -537,6 +542,7 @@ function renderPort(r) {
    ${(r.criteria || []).map(c => `<div class="crit">${chipFor(c.status === "pass" ? "ok" : c.status === "fail" ? "bad" : "warn")}<div><b>${esc(c.name)}</b><br>${esc(c.comment)}</div></div>`).join("")}
    ${(r.problems || []).length ? `<h3>Could be better</h3><ul>${list(r.problems)}</ul>` : ""}
    ${(r.how_to_fix || []).length ? `<h3>Next time</h3><ul>${list(r.how_to_fix)}</ul>` : ""}
+   ${retakeHtml(r)}
    ${r.draft_description ? `<h3>Description to copy</h3>${copyBlock(r.draft_description)}` : ""}
   </div>`;
 }
@@ -559,6 +565,7 @@ function renderAI(r) {
    ${(r.criteria || []).map(c => `<div class="crit">${chipFor(c.status === "pass" ? "ok" : c.status === "fail" ? "bad" : "warn")}<div><b>${esc(c.name)}</b><br>${esc(c.comment)}</div></div>`).join("")}
    ${(r.problems || []).length ? `<h3>Could lose marks</h3><ul>${list(r.problems)}</ul>` : ""}
    ${(r.how_to_fix || []).length ? `<h3>How to fix</h3><ul>${list(r.how_to_fix)}</ul>` : ""}
+   ${retakeHtml(r)}
    ${r.draft_description ? `<h3>Description to copy (edit it into your own words)</h3>${copyBlock(r.draft_description)}` : ""}
    <p class="hint">AI opinions can be wrong. Treat this as advice, not a grade.</p></div>`;
 }
@@ -632,13 +639,107 @@ async function runPortfolio() {
   btn.disabled = false;
 }
 
+/* ---------------- Composition check (one photo, one rule; separate from Assignment 4) ---------------- */
+const COMP_INFO = {
+  "Leading lines": "Lines in the scene (a branch, a leaf vein, a path, a log edge) that point the viewer's eye towards the animal.",
+  "Framing": "Natural frames around the animal (leaves, branches, a hole in foliage) that enclose it and focus attention on it.",
+  "Contrast": "A clear difference in colour or brightness between the animal and its background (pale on dark, bright on dull, or complementary colours) so it stands out.",
+  "Rule of thirds": "The animal (or its eye) sits on or near one of the four points where the thirds grid lines cross, not in the dead centre.",
+  "Rule of space": "The animal faces or moves into empty space in the frame, rather than looking out of the picture or being squeezed against the edge.",
+  "Rule of odds": "An odd number of subjects (1, 3, 5) arranged so the picture feels natural and balanced.",
+  "Golden ratio": "The main subject is placed along the golden ratio / spiral proportions (close to the thirds points, slightly nearer the centre).",
+  "Texture": "Surface detail (shell, bark, skin, scales) is sharp and made a main feature of the picture.",
+  "Shapes and patterns": "Repeated or strong shapes and patterns (rings of a shell, leaf veins, rows of legs) form the picture.",
+  "Perspective": "The camera position and angle (low, high, close) give a clear sense of depth or scale.",
+  "Point of view": "An unusual or deliberate viewpoint (eye level with the animal, from below or above) that shows it in a fresh way.",
+  "Subject-foreground-background": "A clear separation of subject, foreground and background, giving layers and depth, usually with a clean background."
+};
+const COMP_RULE_LIST = Object.keys(COMP_INFO);
+const COMP_SCHEMA = `${RATING_GUIDE}
+Reply with ONLY one JSON object (no markdown) in this exact shape:
+{
+ "verdict": "meets | partly | not_yet",
+ "verdict_reason": "one or two sentences: does this photo clearly show the chosen rule, yes or no, and why",
+ "rule_checked": "the rule the student chose",
+ "rule_clearly_visible": true,
+ "rating_out_of_10": 0,
+ "strongest_rule_seen": "the rule (from the list) that is actually strongest in this photo, even if it is not the chosen one",
+ "wildlife_subject": {"pass": true, "comment": "what animal; wild vs domestic/captive"},
+ "criteria": [{"name": "Rule clearly shown / Intentional / Subject sharp and big enough / Background and clutter", "status": "pass|warn|fail", "comment": "specific visible evidence"}],
+ "estimated_marks": {"technique_out_of_3": 0, "wildlife_out_of_1": 0, "note": "description mark (1) is judged separately from the student's own text"},
+ "problems": ["what weakens this composition"],
+ "how_to_fix": ["concrete re-shoot instructions for a realme 16 Pro+ phone"],
+ "retake_settings": [{"setting": "ISO", "value": "100", "why": "one short line"}],
+ "draft_description": "2-3 sentences the student can adapt: the animal, where the rule is used (say exactly where the lines/frame/contrast are), and the camera settings from the EXIF if given"
+}`;
+
+function renderComp() {
+  view.innerHTML = `
+  <div class="card"><h1>🎯 Composition check</h1><div class="chips"><span class="chip">any number of photos</span><span class="chip">you choose the rule</span></div>
+   <p class="sub">Check <b>one photo at a time</b> against <b>one composition rule</b> you choose, such as leading lines, framing or contrast. You do not need a full set of photos, and this does not change Assignment 4.</p>
+   <ol><li>Choose one or more photos. Each one gets its own row.</li><li>Pick the rule you aimed for in that row.</li><li>Tap <b>Check this photo</b> for a verdict, a rating out of 10, estimated marks, fixes and a description you can copy.</li></ol>
+   <div class="note">Rules offered are the ones from your lecture notes. Tip: the rule must be easy to see at a glance, with the animal sharp and big enough in the frame.</div></div>
+  <div class="card"><h2>📤 Your photos</h2><input type="file" id="cFiles" accept="image/jpeg,image/*" multiple><div id="cRows"></div></div>`;
+  $("#cFiles").addEventListener("change", async e => {
+    const box = $("#cRows"); box.innerHTML = "";
+    for (const f of [...e.target.files].slice(0, 12)) {
+      const row = document.createElement("div"); row.className = "slot"; row.style.marginTop = "12px";
+      row.innerHTML = `<h4>${esc(f.name)}</h4><p class="hint">Reading…</p>`; box.appendChild(row);
+      try {
+        const d = await loadFile(f);
+        row.innerHTML = `<h4>${esc(f.name)}</h4><div class="pv"><img src="${d.url}" alt="">${""}</div>${exifTable(d.exif)}
+          <label class="hint" style="display:block;margin-top:8px"><b>Which rule did you aim for?</b></label>
+          <select class="cRule" style="width:100%;padding:6px">${COMP_RULE_LIST.map(r => `<option>${r}</option>`).join("")}</select>
+          <p class="hint cInfo" style="margin:6px 0"></p>
+          <div class="row"><button class="btn gold cGo">Check this photo</button></div><div class="cOut"></div>`;
+        const sel = row.querySelector(".cRule"), info = row.querySelector(".cInfo");
+        const upd = () => { info.textContent = COMP_INFO[sel.value]; }; sel.addEventListener("change", upd); upd();
+        row.querySelector(".cGo").addEventListener("click", () => runComp(d, sel.value, row));
+      } catch (err) { row.innerHTML = `<h4>${esc(f.name)}</h4><div class="warnbox">Could not read this image.</div>`; }
+    }
+  });
+}
+async function runComp(d, rule, row) {
+  const btn = row.querySelector(".cGo"), out = row.querySelector(".cOut");
+  btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Checking…`;
+  out.innerHTML = `<p class="hint">Asking ${esc(getModel())}…</p>`;
+  try {
+    const r = await callAI([{ type: "text", text:
+`Composition check for a university wildlife photography course (Assignment 4 style, but for ONE photo). The student says this photo demonstrates the rule: "${rule}". Meaning of that rule: ${COMP_INFO[rule]}
+Check: (1) is "${rule}" clearly and intentionally applied, and easy to see at a glance; (2) is the composition effective and visually strong; (3) is the animal sharp and large enough; (4) is it a genuine wild animal. Be strict: if the chosen rule is not really there, say so and name the rule that IS strongest, choosing only from: ${COMP_RULE_LIST.join(", ")}.
+${exifLine(d.exif)}. Average brightness ${d.stats.mean.toFixed(0)}/255.
+
+${COMP_SCHEMA}` }, { type: "image_url", image_url: { url: d.ai } }]);
+    out.innerHTML = renderCompResult(r);
+  } catch (e) { out.innerHTML = `<div class="warnbox"><b>AI check failed.</b> ${esc(e.message)}</div>`; }
+  btn.disabled = false; btn.textContent = "Check again";
+}
+function renderCompResult(r) {
+  const m = r.estimated_marks || {}, total = (Number(m.technique_out_of_3) || 0) + (Number(m.wildlife_out_of_1) || 0);
+  const list = a => (a || []).map(x => `<li>${esc(x)}</li>`).join("");
+  const vmap = { meets: ["okbox", "✅ The rule is clearly shown"], partly: ["note", "⚠ The rule is only partly shown"], not_yet: ["warnbox", "❌ The rule is not clearly shown"] };
+  const v = vmap[r.verdict] || ["note", "Verdict unclear"];
+  const other = r.strongest_rule_seen && r.rule_checked && r.strongest_rule_seen.toLowerCase() !== String(r.rule_checked).toLowerCase();
+  return `<div class="result"><div class="${v[0]}" style="font-size:16px"><b>${v[1]}</b>${r.verdict_reason ? `<br>${esc(r.verdict_reason)}` : ""}</div>
+   <div class="row"><div class="score">${esc(r.rating_out_of_10 ?? "?")}/10</div><div><b>${rateWord(r.rating_out_of_10)}</b><div class="hint">rating for “${esc(r.rule_checked || "")}”</div></div></div>
+   ${other ? `<p><b>Strongest rule actually seen:</b> ${esc(r.strongest_rule_seen)}</p>` : ""}
+   <div class="row"><div class="score">${total}/4</div><div class="hint">estimated technique (${esc(m.technique_out_of_3 ?? "?")}/3) + wildlife (${esc(m.wildlife_out_of_1 ?? "?")}/1). The description mark (+1) comes from your own text.</div></div>
+   ${r.wildlife_subject ? `<div class="crit">${chipFor(r.wildlife_subject.pass ? "ok" : "bad")}<div><b>Wildlife subject:</b> ${esc(r.wildlife_subject.comment)}</div></div>` : ""}
+   ${(r.criteria || []).map(c => `<div class="crit">${chipFor(c.status === "pass" ? "ok" : c.status === "fail" ? "bad" : "warn")}<div><b>${esc(c.name)}</b><br>${esc(c.comment)}</div></div>`).join("")}
+   ${(r.problems || []).length ? `<h3>Could be better</h3><ul>${list(r.problems)}</ul>` : ""}
+   ${(r.how_to_fix || []).length ? `<h3>How to fix</h3><ul>${list(r.how_to_fix)}</ul>` : ""}
+   ${retakeHtml(r)}
+   ${r.draft_description ? `<h3>Description to copy</h3>${copyBlock(r.draft_description)}` : ""}
+   <p class="hint">AI opinions can be wrong. Treat this as advice, not a grade.</p></div>`;
+}
+
 /* ---------------- router + settings ---------------- */
 function route() {
   const id = (location.hash.replace(/^#\/?/, "") || "home");
   nav.classList.remove("open");
   renderNav(id);
   if (id === "home") renderHome(); else if (id === "setup") renderSetup(); else if (id === "exif") renderExifTool();
-  else if (id === "portfolio") renderPortfolio(); else if (TASKS[id]) renderTask(id); else renderHome();
+  else if (id === "comp") renderComp(); else if (id === "portfolio") renderPortfolio(); else if (TASKS[id]) renderTask(id); else renderHome();
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
